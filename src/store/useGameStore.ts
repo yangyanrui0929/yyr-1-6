@@ -14,6 +14,9 @@ import type {
   StoryRecord,
   ReputationHistory,
   Renovation,
+  CoCreationOption,
+  StoryDirection,
+  CustomerType,
 } from '@/types'
 import { STORIES } from '@/data/stories'
 import { initSnacks } from '@/data/snacks'
@@ -22,6 +25,7 @@ import { initRenovations, getUpgradeCost } from '@/data/renovations'
 import { INTERRUPTIONS } from '@/data/interruptions'
 import { generateRandomCustomers } from '@/data/customers'
 import { calcSettlement } from '@/utils/settlement'
+import { generateCoCreationEvent, generateExtendedBranch } from '@/data/coCreations'
 
 const WEATHERS: Weather[] = ['晴', '晴', '晴', '云', '云', '雨', '雪']
 
@@ -29,8 +33,14 @@ function randomWeather(): Weather {
   return WEATHERS[Math.floor(Math.random() * WEATHERS.length)]
 }
 
-function pickRandomStories(count: number): Story[] {
-  const pool = [...STORIES]
+function pickRandomStories(count: number, extendedBranches: Record<string, StoryBranch[]>): Story[] {
+  const pool = [...STORIES].map((story) => {
+    const extended = extendedBranches[story.id] || []
+    return {
+      ...story,
+      branches: [...story.branches, ...extended],
+    }
+  })
   const result: Story[] = []
   for (let i = 0; i < count && pool.length > 0; i++) {
     const idx = Math.floor(Math.random() * pool.length)
@@ -41,6 +51,15 @@ function pickRandomStories(count: number): Story[] {
 
 function uid(): string {
   return `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+const initialLoyalty: Record<CustomerType, number> = {
+  '书生': 50,
+  '商贾': 50,
+  '妇人': 50,
+  '江湖人': 50,
+  '官员': 50,
+  '平民': 50,
 }
 
 const initialState: GameState = {
@@ -59,12 +78,16 @@ const initialState: GameState = {
   availableStories: [],
   interruptions: INTERRUPTIONS,
   currentInterruption: null,
+  currentCoCreation: null,
   performanceActive: false,
   ledger: [],
   storyHistory: [],
   reputationHistory: [],
   lastStoryDay: {},
   storyScores: {},
+  customerLoyalty: initialLoyalty,
+  extendedBranches: {},
+  coCreationHistory: [],
   isSettlement: false,
   lastSettlement: null,
 }
@@ -78,6 +101,7 @@ interface GameActions {
   startPerformance: () => void
   tickPerformance: () => void
   handleInterruption: (option: InterruptionOption) => void
+  handleCoCreation: (option: CoCreationOption, direction: StoryDirection) => void
   doSettlement: () => void
   nextDay: () => void
   resetGame: () => void
@@ -168,7 +192,7 @@ export const useGameStore = create<GameState & GameActions>()(
           if (idx >= 0) seats[idx].occupied = true
         }
 
-        const availableStories = pickRandomStories(3)
+        const availableStories = pickRandomStories(3, state.extendedBranches)
 
         set({
           phase: 'night',
@@ -180,6 +204,7 @@ export const useGameStore = create<GameState & GameActions>()(
           storyProgress: 0,
           performanceActive: false,
           currentInterruption: null,
+          currentCoCreation: null,
         })
       },
 
@@ -203,9 +228,28 @@ export const useGameStore = create<GameState & GameActions>()(
 
         const newProgress = Math.min(100, state.storyProgress + 4)
 
-        if (!state.currentInterruption && Math.random() < 0.18 && state.storyProgress > 10 && state.storyProgress < 90) {
+        if (!state.currentInterruption && !state.currentCoCreation && state.storyProgress > 30 && state.storyProgress < 70) {
           const seatedCustomers = state.customers.filter((c) => c.seatId !== null)
-          if (seatedCustomers.length > 0) {
+          const highInfluenceCustomers = seatedCustomers.filter((c) => c.socialInfluence >= 4)
+
+          if (highInfluenceCustomers.length > 0 && Math.random() < 0.25) {
+            const c = highInfluenceCustomers[Math.floor(Math.random() * highInfluenceCustomers.length)]
+            const template = generateCoCreationEvent(c.id, c.type, c.socialInfluence)
+            if (template) {
+              const event = {
+                id: `co-${Date.now()}`,
+                customerId: c.id,
+                customerType: c.type,
+                direction: template.direction,
+                content: template.content,
+                options: template.options,
+              }
+              set({ currentCoCreation: event, storyProgress: newProgress })
+              return
+            }
+          }
+
+          if (Math.random() < 0.18 && seatedCustomers.length > 0) {
             const c = seatedCustomers[Math.floor(Math.random() * seatedCustomers.length)]
             const matching = state.interruptions.filter((i) => i.customerType === c.type)
             const pool = matching.length > 0 ? matching : state.interruptions
@@ -275,6 +319,89 @@ export const useGameStore = create<GameState & GameActions>()(
         }
       },
 
+      handleCoCreation: (option: CoCreationOption, direction: StoryDirection) => {
+        const state = get()
+        if (!state.currentCoCreation || !state.currentStory || !state.currentBranch) return
+
+        const event = state.currentCoCreation
+
+        const customers = state.customers.map((c) => {
+          let effect = option.satisfactionEffect
+          if (c.type === event.customerType) {
+            effect = Math.round(effect * 1.5)
+          }
+          return {
+            ...c,
+            satisfaction: Math.max(0, Math.min(100, c.satisfaction + effect)),
+          }
+        })
+
+        const newLoyalty = { ...state.customerLoyalty }
+        const currentTypeLoyalty = newLoyalty[event.customerType] || 50
+        newLoyalty[event.customerType] = Math.max(0, Math.min(100, currentTypeLoyalty + option.loyaltyEffect))
+
+        const newStoryScores = { ...state.storyScores }
+        if (!newStoryScores[state.currentStory.id]) {
+          newStoryScores[state.currentStory.id] = []
+        }
+        const serialBonus = Math.max(0, Math.min(100, 50 + option.serialExpectEffect))
+        newStoryScores[state.currentStory.id] = [
+          ...newStoryScores[state.currentStory.id],
+          serialBonus,
+        ].slice(-10)
+
+        let newExtendedBranches = { ...state.extendedBranches }
+        if (option.branchPoolEffect > 0 && state.currentStory) {
+          const newBranch = generateExtendedBranch(
+            state.currentStory.id,
+            direction,
+            state.currentBranch.id
+          )
+          const existing = newExtendedBranches[state.currentStory.id] || []
+          newExtendedBranches[state.currentStory.id] = [...existing, newBranch]
+        }
+
+        const newReputation = Math.max(0, Math.min(100, state.reputation + option.reputationEffect))
+
+        const coCreationRecord = {
+          day: state.day,
+          storyId: state.currentStory.id,
+          direction,
+          choice: option.id,
+        }
+
+        set({
+          currentCoCreation: null,
+          customers,
+          reputation: newReputation,
+          customerLoyalty: newLoyalty,
+          storyScores: newStoryScores,
+          extendedBranches: newExtendedBranches,
+          coCreationHistory: [...state.coCreationHistory, coCreationRecord],
+        })
+
+        if (option.reputationEffect !== 0) {
+          set((s) => ({
+            reputationHistory: [
+              ...s.reputationHistory,
+              {
+                day: s.day,
+                value: newReputation,
+                delta: option.reputationEffect,
+                reason: option.reputationEffect > 0 ? '观众共创好评' : '观众共创不满',
+              },
+            ],
+          }))
+        }
+
+        get().addLedgerRecord(
+          '收入',
+          '观众共创',
+          Math.max(0, option.serialExpectEffect),
+          `共创新分支：${direction}`
+        )
+      },
+
       doSettlement: () => {
         const state = get()
         if (!state.currentStory || !state.currentBranch) return
@@ -290,7 +417,8 @@ export const useGameStore = create<GameState & GameActions>()(
           state.lastStoryDay,
           state.storyScores,
           state.reputation,
-          state.snacks
+          state.snacks,
+          state.customerLoyalty
         )
 
         const storyRecord: StoryRecord = {
@@ -360,6 +488,7 @@ export const useGameStore = create<GameState & GameActions>()(
           availableStories: [],
           performanceActive: false,
           currentInterruption: null,
+          currentCoCreation: null,
           isSettlement: false,
           seats: s.seats.map((seat) => ({ ...seat, occupied: false })),
         }))
@@ -400,6 +529,9 @@ export const useGameStore = create<GameState & GameActions>()(
         reputationHistory: s.reputationHistory,
         lastStoryDay: s.lastStoryDay,
         storyScores: s.storyScores,
+        customerLoyalty: s.customerLoyalty,
+        extendedBranches: s.extendedBranches,
+        coCreationHistory: s.coCreationHistory,
       }),
     }
   )

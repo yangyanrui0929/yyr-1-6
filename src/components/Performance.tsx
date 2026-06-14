@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { Users } from 'lucide-react'
+import { Users, Sparkles } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import Interruption from './Interruption'
+import CoCreation from './CoCreation'
 
 function getMood(sat: number): string {
   if (sat >= 80) return '😍'
@@ -19,8 +20,11 @@ export default function Performance() {
     storyProgress,
     performanceActive,
     currentInterruption,
+    currentCoCreation,
+    customerLoyalty,
     tickPerformance,
     handleInterruption,
+    handleCoCreation,
   } = useGameStore()
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export default function Performance() {
       </h2>
 
       {currentInterruption && <Interruption event={currentInterruption} onChoose={handleInterruption} />}
+      {currentCoCreation && <CoCreation event={currentCoCreation} onChoose={handleCoCreation} />}
 
       <div className="relative">
         <div className="text-center py-6 bg-gradient-to-b from-cinnabar/10 to-paper rounded-xl border-2 border-cinnabar/30 mb-6">
@@ -89,6 +94,30 @@ export default function Performance() {
             </span>
           </div>
         </div>
+
+        {customerLoyalty && Object.values(customerLoyalty).some(v => v !== 50) && (
+          <div className="mb-4 p-3 rounded-lg bg-paper-dark/30 border border-sandal/20">
+            <div className="text-xs font-brush text-sandal mb-2 flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> 客群忠诚度
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(customerLoyalty).map(([type, value]) => {
+                const delta = value - 50
+                if (delta === 0) return null
+                return (
+                  <span
+                    key={type}
+                    className={`text-xs px-2 py-1 rounded ${
+                      delta > 0 ? 'bg-tea/10 text-tea' : 'bg-cinnabar/10 text-cinnabar'
+                    }`}
+                  >
+                    {type} {delta > 0 ? '+' : ''}{delta}
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-3 md:grid-cols-5 lg:grid-cols-7 gap-2">
           {seated.map((c) => (

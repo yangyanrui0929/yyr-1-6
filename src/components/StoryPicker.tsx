@@ -19,6 +19,8 @@ export default function StoryPicker() {
     storyScores,
     startPerformance,
     customers,
+    customerLoyalty,
+    extendedBranches,
   } = useGameStore()
 
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null)
@@ -58,9 +60,11 @@ export default function StoryPicker() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {availableStories.map((story) => {
                 const heat = calcStoryHeat(story, story.branches[0], storyHistory, reputation)
-                const expect = calcSerialExpect(story.id, day, lastStoryDay, storyScores)
+                const expect = calcSerialExpect(story.id, day, lastStoryDay, storyScores, customerLoyalty)
                 const tasteMatch = tasteMatchForStory(story)
                 const isSelected = selectedStoryId === story.id
+                const extended = extendedBranches[story.id] || []
+                const hasCoCreation = extended.length > 0
 
                 return (
                   <div
@@ -70,7 +74,12 @@ export default function StoryPicker() {
                       isSelected ? 'border-gold ring-2 ring-gold/30' : 'border-sandal/30 hover:border-gold'
                     }`}
                   >
-                    <div className="aspect-[3/4] flex flex-col items-center justify-center bg-gradient-to-b from-paper to-paper-dark rounded-lg mb-3 border border-sandal/30">
+                    <div className="aspect-[3/4] flex flex-col items-center justify-center bg-gradient-to-b from-paper to-paper-dark rounded-lg mb-3 border border-sandal/30 relative">
+                      {hasCoCreation && (
+                        <span className="absolute top-2 right-2 text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" /> 共创
+                        </span>
+                      )}
                       <span className="text-5xl mb-2">📜</span>
                       <span className="font-brush text-xl text-sandal text-center px-2">
                         {story.title}
@@ -115,6 +124,7 @@ export default function StoryPicker() {
                         <div className="flex flex-col gap-1.5">
                           {story.branches.map((b: StoryBranch) => {
                             const tm = tasteMatchForBranch(b)
+                            const isCoCreated = b.id.includes('co-')
                             return (
                               <button
                                 key={b.id}
@@ -122,17 +132,29 @@ export default function StoryPicker() {
                                   e.stopPropagation()
                                   selectStory(story.id, b.id)
                                 }}
-                                className="w-full text-left px-3 py-2 rounded-lg bg-paper-dark/50 hover:bg-gold/30 text-sm transition-all border border-sandal/20 hover:border-gold"
+                                className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all border ${
+                                  isCoCreated
+                                    ? 'bg-purple-500/10 border-purple-500/30 hover:bg-purple-500/20 hover:border-purple-500'
+                                    : 'bg-paper-dark/50 border-sandal/20 hover:bg-gold/30 hover:border-gold'
+                                }`}
                               >
-                                <div className="font-medium flex justify-between items-center">
-                                  <span>{b.title}</span>
-                                  <span className="text-xs text-teal font-semibold">
+                                <div className="font-medium flex justify-between items-center gap-2">
+                                  <span className="flex items-center gap-1">
+                                    {isCoCreated && <Sparkles className="w-3 h-3 text-purple-400" />}
+                                    {b.title}
+                                  </span>
+                                  <span className={`text-xs font-semibold ${isCoCreated ? 'text-purple-400' : 'text-teal'}`}>
                                     匹配 {tm.value}
                                   </span>
                                 </div>
                                 <div className="flex flex-wrap gap-1 mt-1">
+                                  {isCoCreated && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400">
+                                      观众共创
+                                    </span>
+                                  )}
                                   {b.tags.map((t) => (
-                                    <span key={t} className="text-[10px] text-tea">
+                                    <span key={t} className={`text-[10px] ${isCoCreated ? 'text-purple-400' : 'text-tea'}`}>
                                       #{t}
                                     </span>
                                   ))}
@@ -199,24 +221,49 @@ export default function StoryPicker() {
     )
   }
 
+  const isBranchCoCreated = currentBranch?.id.includes('co-')
+
   return (
     <div className="scroll-panel">
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
           <div className="text-sm text-ink-light">已选故事</div>
-          <div className="font-brush text-2xl text-sandal">{currentStory.title}</div>
-          <div className="font-song text-lg text-ink mt-1">{currentBranch?.title}</div>
+          <div className="flex items-center gap-2">
+            <div className="font-brush text-2xl text-sandal">{currentStory.title}</div>
+            {extendedBranches[currentStory.id]?.length > 0 && (
+              <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> 共创故事
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 mt-1">
+            <div className="font-song text-lg text-ink">{currentBranch?.title}</div>
+            {isBranchCoCreated && (
+              <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400">
+                观众共创
+              </span>
+            )}
+          </div>
         </div>
         <button onClick={startPerformance} className="btn-gold text-lg px-6 py-3">
           🎭 开讲！
         </button>
       </div>
-      <div className="p-4 bg-paper-dark/30 rounded-lg border border-sandal/20 font-song leading-relaxed text-ink">
+      <div className={`p-4 rounded-lg border font-song leading-relaxed text-ink ${
+        isBranchCoCreated
+          ? 'bg-purple-500/10 border-purple-500/30'
+          : 'bg-paper-dark/30 border-sandal/20'
+      }`}>
         {currentBranch?.content}
       </div>
       <div className="flex flex-wrap gap-1 mt-3">
+        {isBranchCoCreated && (
+          <span className="tag-chip bg-purple-500/20 text-purple-400 border-purple-500/30">
+            观众共创
+          </span>
+        )}
         {currentBranch?.tags.map((t) => (
-          <span key={t} className="tag-chip">
+          <span key={t} className={`tag-chip ${isBranchCoCreated ? 'bg-purple-500/10 text-purple-400 border-purple-500/30' : ''}`}>
             #{t}
           </span>
         ))}

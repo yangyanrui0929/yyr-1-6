@@ -1,10 +1,11 @@
-import type { CalcResult, StoryRecord } from '@/types'
+import type { CalcResult, StoryRecord, CustomerType } from '@/types'
 
 export function calcSerialExpect(
   storyId: string,
   day: number,
   lastStoryDay: Record<string, number>,
-  storyScores: Record<string, number[]>
+  storyScores: Record<string, number[]>,
+  customerLoyalty?: Record<CustomerType, number>
 ): CalcResult {
   const details: Record<string, number> = {}
 
@@ -37,7 +38,16 @@ export function calcSerialExpect(
   }
   details['历史口碑加成'] = historyBonus
 
-  const value = Math.min(100, gapBonus + historyBonus)
+  let loyaltyBonus = 0
+  if (customerLoyalty) {
+    const avgLoyalty = Object.values(customerLoyalty).reduce((s, v) => s + v, 0) / Object.values(customerLoyalty).length
+    loyaltyBonus = Math.round((avgLoyalty - 50) * 0.3)
+    if (loyaltyBonus !== 0) {
+      details['客群忠诚加成'] = loyaltyBonus
+    }
+  }
+
+  const value = Math.min(100, Math.max(0, gapBonus + historyBonus + loyaltyBonus))
   details['最终值'] = value
 
   return { value, details }

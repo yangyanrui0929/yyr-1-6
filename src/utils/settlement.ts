@@ -7,6 +7,7 @@ import type {
   StoryRecord,
   SettlementResult,
   Snack,
+  CustomerType,
 } from '@/types'
 import { calcAvgTasteMatch } from './tasteMatch'
 import { calcAvgSeatView } from './seatView'
@@ -26,7 +27,8 @@ export function calcSettlement(
   lastStoryDay: Record<string, number>,
   storyScores: Record<string, number[]>,
   reputation: number,
-  snacks: Snack[]
+  snacks: Snack[],
+  customerLoyalty?: Record<CustomerType, number>
 ): SettlementResult {
   const audience = customers.filter((c) => c.seatId !== null)
   const audienceCount = audience.length
@@ -34,7 +36,7 @@ export function calcSettlement(
   const taste = calcAvgTasteMatch(audience, branch)
   const view = calcAvgSeatView(seats, renovations)
   const heat = calcStoryHeat(story, branch, history, reputation)
-  const expect = calcSerialExpect(story.id, day, lastStoryDay, storyScores)
+  const expect = calcSerialExpect(story.id, day, lastStoryDay, storyScores, customerLoyalty)
   const badReview = calcBadReview(customers, reputation)
 
   let baseEarnings = 0

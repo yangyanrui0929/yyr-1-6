@@ -55,6 +55,8 @@ export interface Story {
   summary: string
 }
 
+export type StoryDirection = '复仇' | '姻缘' | '神怪' | '官场'
+
 export type CustomerType = '书生' | '商贾' | '妇人' | '江湖人' | '官员' | '平民'
 
 export interface CustomerTemplate {
@@ -94,6 +96,25 @@ export interface InterruptionEvent {
   customerType: CustomerType
   content: string
   options: InterruptionOption[]
+}
+
+export interface CoCreationOption {
+  id: string
+  text: string
+  serialExpectEffect: number
+  loyaltyEffect: number
+  branchPoolEffect: number
+  satisfactionEffect: number
+  reputationEffect: number
+}
+
+export interface CoCreationEvent {
+  id: string
+  customerId: string
+  customerType: CustomerType
+  direction: StoryDirection
+  content: string
+  options: CoCreationOption[]
 }
 
 export type LedgerType = '收入' | '支出'
@@ -140,12 +161,16 @@ export interface GameState {
   availableStories: Story[]
   interruptions: InterruptionEvent[]
   currentInterruption: InterruptionEvent | null
+  currentCoCreation: CoCreationEvent | null
   performanceActive: boolean
   ledger: LedgerRecord[]
   storyHistory: StoryRecord[]
   reputationHistory: ReputationHistory[]
   lastStoryDay: Record<string, number>
   storyScores: Record<string, number[]>
+  customerLoyalty: Record<CustomerType, number>
+  extendedBranches: Record<string, StoryBranch[]>
+  coCreationHistory: { day: number; storyId: string; direction: StoryDirection; choice: string }[]
   isSettlement: boolean
   lastSettlement: SettlementResult | null
 }
